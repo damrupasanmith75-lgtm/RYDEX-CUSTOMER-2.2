@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RYDEX — Smart Tuk & Ride App</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #070908;
+      --card: #111613;
+      --card-2: #18201b;
+      --neon: #76ff03;
+      --neon-dark: #4cc900;
+      --text: #f3f7f4;
+      --muted: #9fb0a5;
+      --danger: #ff3b5c;
+      --border: rgba(118, 255, 3, 0.25);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", system-ui, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; }
+
+    /* RYDEX Animated Splash Screen */
+    #splash {
+      position: fixed; inset: 0; z-index: 9999;
+      background: radial-gradient(circle at center, #13260c 0%, #050706 72%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      transition: opacity 0.6s ease, visibility 0.6s ease;
+    }
+    #splash.hide { opacity: 0; visibility: hidden; }
+
+    .logo-ring {
+      position: relative; width: 220px; height: 220px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      animation: pulseGlow 2s infinite alternate;
+    }
+    .logo-ring::before {
+      content: ""; position: absolute; inset: -6px; border-radius: 50%;
+      border: 3px solid transparent; border-top-color: var(--neon); border-right-color: var(--neon);
+      animation: spinRing 2.4s linear infinite;
+    }
+    .logo-ring img {
+      width: 196px; height: 196px; border-radius: 50%; object-fit: cover;
+      animation: logoPop 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      box-shadow: 0 0 35px rgba(118, 255, 3, 0.45);
+    }
+    .splash-title {
+      margin-top: 18px; font-size: 1.5rem; letter-spacing: 3px; font-weight: 800;
+      color: var(--neon); text-shadow: 0 0 18px rgba(118, 255, 3, 0.5);
+      animation: fadeUp 1.2s ease forwards;
+    }
+    .splash-sub { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
+
+    @keyframes spinRing { to { transform: rotate(360deg); } }
+    @keyframes pulseGlow {
+      from { box-shadow: 0 0 15px rgba(118, 255, 3, 0.2); }
+      to { box-shadow: 0 0 42px rgba(118, 255, 3, 0.55); }
+    }
+    @keyframes logoPop {
+      0% { transform: scale(0.4) rotate(-12deg); opacity: 0; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes fadeUp {
+      from { transform: translateY(14px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    /* Header */
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 500;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img {
+      width: 42px; height: 42px; border-radius: 50%; object-fit: cover;
+      border: 2px solid var(--neon); transition: transform 0.3s ease;
+    }
+    .brand img:hover { transform: scale(1.1) rotate(6deg); }
+    .brand span { font-weight: 800; letter-spacing: 1.5px; color: var(--neon); font-size: 1.15rem; }
+
+    .header-actions { display: flex; gap: 8px; align-items: center; }
+    .sos-btn {
+      background: var(--danger); color: #fff; border: none; padding: 8px 14px;
+      border-radius: 8px; font-weight: 700; cursor: pointer; box-shadow: 0 0 14px rgba(255,59,92,0.45);
+    }
+    .pill { background: var(--card-2); border: 1px solid var(--border); padding: 6px 10px; border-radius: 8px; font-size: 0.82rem; color: var(--muted); }
+
+    /* Layout */
+    .app-grid {
+      display: grid; grid-template-columns: 420px 1fr; min-height: calc(100vh - 64px);
+    }
+    @media (max-width: 900px) {
+      .app-grid { grid-template-columns: 1fr; }
+      #map { height: 340px; }
+    }
+
+    .sidebar {
+      background: var(--bg); padding: 14px; border-right: 1px solid var(--border);
+      overflow-y: auto; max-height: calc(100vh - 64px);
+    }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; margin-bottom: 12px;
+    }
+    .card h3 { font-size: 0.98rem; color: var(--neon); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin: 8px 0 4px; }
+    input, select, textarea {
+      width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid #28362d;
+      background: var(--card-2); color: var(--text); font-size: 0.9rem;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--neon); }
+
+    .btn {
+      width: 100%; padding: 10px 12px; border-radius: 9px; border: none;
+      font-weight: 700; cursor: pointer; margin-top: 8px; font-size: 0.9rem;
+      transition: transform 0.12s ease, opacity 0.2s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-neon { background: var(--neon); color: #071003; }
+    .btn-outline { background: transparent; border: 1px solid var(--neon); color: var(--neon); }
+    .btn-danger { background: rgba(255,59,92,0.16); border: 1px solid var(--danger); color: #ff859a; }
+    .btn-muted { background: var(--card-2); color: var(--text); }
+
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+    .estimate-box {
+      background: #0c1509; border: 1px solid var(--neon); border-radius: 10px;
+      padding: 10px; margin-top: 10px; display: none;
+    }
+    .estimate-box.show { display: block; }
+
+    .driver-card {
+      display: none; background: var(--card-2); border: 1px solid var(--neon);
+      border-radius: 12px; padding: 12px; margin-top: 10px;
+    }
+    .driver-card.show { display: block; }
+    .driver-top { display: flex; gap: 12px; align-items: center; }
+    .driver-avatar {
+      width: 56px; height: 56px; border-radius: 50%; object-fit: cover;
+      border: 2px solid var(--neon);
+    }
+
+    .badge {
+      display: inline-block; padding: 3px 8px; border-radius: 999px;
+      font-size: 0.75rem; font-weight: 700; background: rgba(118,255,3,0.15); color: var(--neon);
+    }
+
+    .history-item {
+      border-bottom: 1px solid #222e26; padding: 8px 0; font-size: 0.84rem;
+    }
+    .history-item:last-child { border-bottom: none; }
+
+    #map { width: 100%; height: 100%; min-height: 460px; z-index: 1; }
+
+    .toast {
+      position: fixed; bottom: 18px; right: 18px; z-index: 9000;
+      background: var(--card); border: 1px solid var(--neon); color: var(--text);
+      padding: 12px 16px; border-radius: 10px; box-shadow: 0 8px 25px rgba(0,0,0,0.6);
+      display: none; max-width: 320px; font-size: 0.88rem;
+    }
+    .toast.show { display: block; }
+
+    .stars span { font-size: 1.4rem; cursor: pointer; color: #47584d; }
+    .stars span.active { color: var(--neon); }
+  </style>
+</head>
+<body>
+
+  <!-- Animated Splash Screen -->
+  <div id="splash">
+    <div class="logo-ring">
+      <img src="rydex-logo.png" alt="RYDEX Logo" onerror="this.style.display='none'" />
+    </div>
+    <div class="splash-title">RYDEX</div>
+    <div class="splash-sub">Fast • Safe • Smart Ride</div>
+  </div>
+
+  <!-- Top Header -->
+  <header>
+    <div class="brand">
+      <img src="rydex-logo.png" alt="RYDEX" onerror="this.style.display='none'" />
+      <span>RYDEX</span>
+    </div>
+    <div class="header-actions">
+      <span id="userStatus" class="pill">Guest</span>
+      <button class="sos-btn" onclick="triggerSOS()">🚨 SOS</button>
+    </div>
+  </header>
+
+  <div class="app-grid">
+    <aside class="sidebar">
+
+      <!-- 1 & 2. Register & SMS OTP Verification -->
+      <div class="card" id="authCard">
+        <h3>1. Register & OTP Verify <span class="badge" id="authBadge">Unverified</span></h3>
+        <label>නම (Full Name)</label>
+        <input type="text" id="custName" placeholder="උදා: Kasun Perera" />
+
+        <label>දුරකථන අංකය (Mobile Number)</label>
+        <input type="tel" id="custPhone" placeholder="0771234567" />
+
+        <button class="btn btn-outline" onclick="sendOTP()">SMS OTP යවන්න</button>
+
+        <div id="otpSection" style="display:none; margin-top:8px;">
+          <label>SMS OTP කේතය (Demo: 4-digit code)</label>
+          <div class="row-2">
+            <input type="text" id="otpInput" maxlength="4" placeholder="1234" />
+            <button class="btn btn-neon" style="margin-top:0;" onclick="verifyOTP()">තහවුරු කරන්න</button>
+          </div>
+          <small id="otpHint" style="color:var(--muted); display:block; margin-top:4px;"></small>
+        </div>
+      </div>
+
+      <!-- 3, 4, 5, 6, 7, 8. Ride Booking, Map Route, Fare & Request -->
+      <div class="card">
+        <h3>2. Book Ride & Fare Estimate</h3>
+        <label>Pickup Location</label>
+        <select id="pickupSelect" onchange="updateMapRoute()">
+          <option value="">-- Pickup තෝරන්න --</option>
+          <option value="6.9271,79.8612|Colombo Fort">Colombo Fort</option>
+          <option value="6.9147,79.9729|Malabe">Malabe</option>
+          <option value="6.8649,79.8997|Nugegoda">Nugegoda</option>
+          <option value="6.9344,79.8428|Galle Face">Galle Face</option>
+          <option value="6.8213,80.0416|Homagama">Homagama</option>
+        </select>
+
+        <label>Destination</label>
+        <select id="destSelect" onchange="updateMapRoute()">
+          <option value="">-- Destination තෝරන්න --</option>
+          <option value="6.9147,79.9729|Malabe">Malabe</option>
+          <option value="6.9271,79.8612|Colombo Fort">Colombo Fort</option>
+          <option value="6.8649,79.8997|Nugegoda">Nugegoda</option>
+          <option value="6.9344,79.8428|Galle Face">Galle Face</option>
+          <option value="6.8213,80.0416|Homagama">Homagama</option>
+        </select>
+
+        <small style="color:var(--muted); display:block; margin-top:6px;">
+          💡 Map එක මත Click කරලාත් Pickup / Destination set කරන්න පුළුවන්.
+        </small>
+
+        <div id="estimateBox" class="estimate-box">
+          <div><strong>දුර (Distance):</strong> <span id="estDistance">0 km</span></div>
+          <div><strong>ඇස්තමේන්තු ගාස්තුව (Est. Fare):</strong> <span id="estFare" style="color:var(--neon); font-size:1.05rem;">LKR 0</span></div>
+        </div>
+
+        <button class="btn btn-neon" onclick="sendHireRequest()">Hire Request යවන්න</button>
+
+        <!-- Request Status & Driver Details -->
+        <div id="requestStatusBox" style="margin-top:10px; font-size:0.88rem; color:var(--muted);"></div>
+
+        <div id="driverCard" class="driver-card">
+          <div class="driver-top">
+            <img class="driver-avatar" src="https://api.dicebear.com/7.x/avataaars/svg?seed=RydexDriver" alt="Driver" />
+            <div>
+              <div style="font-weight:700;" id="drvName">Nimal Silva</div>
+              <div style="font-size:0.82rem; color:var(--neon);" id="drvVehicle">WP ABC-1234 • Tuk</div>
+              <div style="font-size:0.78rem; color:var(--muted);" id="drvLiveText">Live Location: Tracking...</div>
+            </div>
+          </div>
+
+          <div class="row-2" style="margin-top:10px;">
+            <a id="callDriverBtn" href="tel:+94770001122" class="btn btn-outline" style="text-align:center; text-decoration:none; margin-top:0;">📞 Driver ට Call</a>
+            <button class="btn btn-danger" style="margin-top:0;" onclick="cancelRide()">✖ Cancel Ride</button>
+          </div>
+
+          <!-- 12. Cash Payment -->
+          <button class="btn btn-neon" onclick="completeAndPayCash()">💵 ගමන අවසන් — Cash ගෙවන්න</button>
+        </div>
+      </div>
+
+      <!-- 13. Driver Rating & Feedback -->
+      <div class="card">
+        <h3>3. Driver Rating & Feedback</h3>
+        <div class="stars" id="starBox">
+          <span onclick="setRating(1)">★</span>
+          <span onclick="setRating(2)">★</span>
+          <span onclick="setRating(3)">★</span>
+          <span onclick="setRating(4)">★</span>
+          <span onclick="setRating(5)">★</span>
+        </div>
+        <label>Feedback</label>
+        <input type="text" id="feedbackText" placeholder="Driver ගැන ඔබගේ අදහස..." />
+        <button class="btn btn-outline" onclick="submitRating()">Rating යවන්න</button>
+      </div>
+
+      <!-- 14. Complaint to Admin -->
+      <div class="card">
+        <h3>4. Complaint to Admin</h3>
+        <label>පැමිණිල්ල (Complaint Details)</label>
+        <textarea id="complaintText" rows="2" placeholder="ගැටලුව විස්තර කරන්න..."></textarea>
+        <button class="btn btn-danger" onclick="sendComplaint()">Admin වෙත යවන්න</button>
+      </div>
+
+      <!-- 16. Safety: SOS & Trusted Contact -->
+      <div class="card">
+        <h3>5. Safety & Trusted Contact</h3>
+        <label>Trusted Contact Name & Phone</label>
+        <input type="text" id="trustedContact" placeholder="Amma - 0719876543" />
+        <button class="btn btn-muted" onclick="saveTrustedContact()">Trusted Contact Save කරන්න</button>
+      </div>
+
+      <!-- 15. Trip History -->
+      <div class="card">
+        <h3>6. Trip History</h3>
+        <div id="tripHistoryList">
+          <div class="history-item" style="color:var(--muted);">තවම ගමන් වාර්තා නොමැත.</div>
+        </div>
+      </div>
+
+    </aside>
+
+    <!-- Map Area -->
+    <main>
+      <div id="map"></div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // Splash screen fade out
+    window.addEventListener("load", () => {
+      setTimeout(() => document.getElementById("splash").classList.add("hide"), 1500);
+    });
+
+    // App State
+    const state = {
+      name: "",
+      phone: "",
+      otpCode: "",
+      verified: false,
+      pickup: null,
+      dest: null,
+      distanceKm: 0,
+      fareLkr: 0,
+      rideStatus: "IDLE", // IDLE -> SEARCHING -> ACCEPTED -> COMPLETED / CANCELLED
+      rating: 0,
+      trustedContact: "",
+      history: [],
+      driverTimer: null,
+      driverPos: null
+    };
+
+    // CMS / Configurable Pricing & Cancellation Rules
+    const CMS_CONFIG = {
+      baseFare: 100,
+      perKmRate: 75,
+      freeCancelMinutes: 3,
+      cancelFeeAfterGrace: 150
+    };
+
+    // Init Leaflet Map (Colombo default)
+    const map = L.map("map").setView([6.9147, 79.8997], 12);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+
+    let pickupMarker = null, destMarker = null, driverMarker = null, routeLine = null;
+    let clickMode = "pickup";
+
+    map.on("click", (e) => {
+      const { lat, lng } = e.latlng;
+      const label = `Pin (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      if (clickMode === "pickup") {
+        setPickup(lat, lng, label);
+        clickMode = "dest";
+        showToast("Pickup සකසන ලදී. දැන් Map එකෙන් Destination click කරන්න.");
+      } else {
+        setDest(lat, lng, label);
+        clickMode = "pickup";
+        showToast("Destination සකසන ලදී.");
+      }
+    });
+
+    function setPickup(lat, lng, label) {
+      state.pickup = { lat, lng, label };
+      if (pickupMarker) map.removeLayer(pickupMarker);
+      pickupMarker = L.circleMarker([lat, lng], { radius: 9, color: "#76ff03", fillOpacity: 0.9 })
+        .addTo(map).bindPopup("Pickup: " + label).openPopup();
+      drawRouteAndEstimate();
+    }
+
+    function setDest(lat, lng, label) {
+      state.dest = { lat, lng, label };
+      if (destMarker) map.removeLayer(destMarker);
+      destMarker = L.circleMarker([lat, lng], { radius: 9, color: "#ff3b5c", fillOpacity: 0.9 })
+        .addTo(map).bindPopup("Destination: " + label);
+      drawRouteAndEstimate();
+    }
+
+    function updateMapRoute() {
+      const pVal = document.getElementById("pickupSelect").value;
+      const dVal = document.getElementById("destSelect").value;
+      if (pVal) {
+        const [coords, name] = pVal.split("|");
+        const [lat, lng] = coords.split(",").map(Number);
+        setPickup(lat, lng, name);
+      }
+      if (dVal) {
+        const [coords, name] = dVal.split("|");
+        const [lat, lng] = coords.split(",").map(Number);
+        setDest(lat, lng, name);
+      }
+    }
+
+    function haversineKm(a, b) {
+      const R = 6371;
+      const dLat = (b.lat - a.lat) * Math.PI / 180;
+      const dLon = (b.lng - a.lng) * Math.PI / 180;
+      const x = Math.sin(dLat / 2) ** 2 +
+                Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) *
+                Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x)) * 1.25; // road factor
+    }
+
+    function drawRouteAndEstimate() {
+      if (routeLine) map.removeLayer(routeLine);
+      if (!state.pickup || !state.dest) return;
+
+      routeLine = L.polyline([[state.pickup.lat, state.pickup.lng], [state.dest.lat, state.dest.lng]], {
+        color: "#76ff03", weight: 4, dashArray: "8, 6"
+      }).addTo(map);
+      map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
+
+      const dist = Number(haversineKm(state.pickup, state.dest).toFixed(2));
+      const fare = Math.round(CMS_CONFIG.baseFare + dist * CMS_CONFIG.perKmRate);
+
+      state.distanceKm = dist;
+      state.fareLkr = fare;
+
+      document.getElementById("estDistance").textContent = `${dist} km`;
+      document.getElementById("estFare").textContent = `LKR ${fare.toLocaleString()}`;
+      document.getElementById("estimateBox").classList.add("show");
+    }
+
+    // Register & OTP
+    function sendOTP() {
+      const name = document.getElementById("custName").value.trim();
+      const phone = document.getElementById("custPhone").value.trim();
+      if (!name || phone.length < 9) {
+        return showToast("කරුණාකර නම සහ නිවැරදි දුරකථන අංකය ඇතුළත් කරන්න.");
+      }
+      state.name = name;
+      state.phone = phone;
+      state.otpCode = String(Math.floor(1000 + Math.random() * 9000));
+      document.getElementById("otpSection").style.display = "block";
+      document.getElementById("otpHint").textContent = `Demo SMS OTP: ${state.otpCode}`;
+      showToast("SMS OTP යවන ලදී!");
+    }
+
+    function verifyOTP() {
+      const entered = document.getElementById("otpInput").value.trim();
+      if (entered === state.otpCode) {
+        state.verified = true;
+        document.getElementById("authBadge").textContent = "Verified";
+        document.getElementById("userStatus").textContent = `${state.name} (${state.phone})`;
+        showToast("දුරකථන අංකය සාර්ථකව තහවුරු විය!");
+      } else {
+        showToast("OTP කේතය වැරදියි. නැවත උත්සාහ කරන්න.");
+      }
+    }
+
+    // Hire Request & Driver Simulation
+    function sendHireRequest() {
+      if (!state.verified) return showToast("පළමුව Register වී OTP තහවුරු කරන්න.");
+      if (!state.pickup || !state.dest) return showToast("Pickup සහ Destination තෝරන්න.");
+
+      state.rideStatus = "SEARCHING";
+      document.getElementById("requestStatusBox").innerHTML =
+        `⏳ <strong>Request තත්ත්වය:</strong> Driver කෙනෙකු සොයමින් පවතී...`;
+
+      setTimeout(() => {
+        if (state.rideStatus !== "SEARCHING") return;
+        state.rideStatus = "ACCEPTED";
+        state.acceptedAt = Date.now();
+        document.getElementById("requestStatusBox").innerHTML =
+          `✅ <strong>Request තත්ත්වය:</strong> Driver ගමන භාරගෙන ඇත!`;
+
+        document.getElementById("driverCard").classList.add("show");
+        startDriverLiveLocation();
+        showToast("Nimal Silva (WP ABC-1234) ඔබගේ Hire එක භාරගත්තා!");
+      }, 2000);
+    }
+
+    function startDriverLiveLocation() {
+      if (state.driverTimer) clearInterval(state.driverTimer);
+      let step = 0;
+      const startLat = state.pickup.lat + 0.015;
+      const startLng = state.pickup.lng + 0.015;
+
+      state.driverTimer = setInterval(() => {
+        step = Math.min(step + 0.1, 1);
+        const lat = startLat + (state.pickup.lat - startLat) * step;
+        const lng = startLng + (state.pickup.lng - startLng) * step;
+        state.driverPos = { lat, lng };
+
+        if (driverMarker) map.removeLayer(driverMarker);
+        driverMarker = L.marker([lat, lng]).addTo(map).bindPopup("🛺 Driver Live Location");
+        document.getElementById("drvLiveText").textContent =
+          `Live GPS: ${lat.toFixed(4)}, ${lng.toFixed(4)} (${Math.round(step * 100)}% to Pickup)`;
+      }, 1500);
+    }
+
+    function cancelRide() {
+      if (state.rideStatus === "IDLE") return showToast("Cancel කිරීමට active ගමනක් නැත.");
+      const elapsedSec = state.acceptedAt ? (Date.now() - state.acceptedAt) / 1000 : 0;
+      const withinFreeWindow = elapsedSec <= CMS_CONFIG.freeCancelMinutes * 60;
+      const feeMsg = withinFreeWindow
+        ? `මිනිත්තු ${CMS_CONFIG.freeCancelMinutes} ඇතුළත Cancel කළ බැවින් ගාස්තු නැත (LKR 0).`
+        : `Cancel නීතිය අනුව ගාස්තුව: LKR ${CMS_CONFIG.cancelFeeAfterGrace}.`;
+
+      clearInterval(state.driverTimer);
+      state.rideStatus = "CANCELLED";
+      document.getElementById("driverCard").classList.remove("show");
+      document.getElementById("requestStatusBox").innerHTML = `❌ <strong>Cancelled:</strong> ${feeMsg}`;
+      addHistory("Cancelled", withinFreeWindow ? 0 : CMS_CONFIG.cancelFeeAfterGrace);
+      showToast(feeMsg);
+    }
+
+    function completeAndPayCash() {
+      clearInterval(state.driverTimer);
+      state.rideStatus = "COMPLETED";
+      document.getElementById("driverCard").classList.remove("show");
+      document.getElementById("requestStatusBox").innerHTML =
+        `💵 <strong>Cash Payment Completed:</strong> LKR ${state.fareLkr.toLocaleString()} ගෙවන ලදී.`;
+      addHistory("Completed (Cash)", state.fareLkr);
+      showToast(`Cash LKR ${state.fareLkr.toLocaleString()} ගෙවීම සාර්ථකයි! Driver ට Rating දෙන්න.`);
+    }
+
+    function setRating(n) {
+      state.rating = n;
+      document.querySelectorAll("#starBox span").forEach((el, idx) => {
+        el.classList.toggle("active", idx < n);
+      });
+    }
+
+    function submitRating() {
+      const fb = document.getElementById("feedbackText").value.trim();
+      if (!state.rating) return showToast("කරුණාකර Star rating එකක් තෝරන්න.");
+      showToast(`Rating ${state.rating}★ සහ Feedback ලබා දෙන ලදී. ස්තූතියි!`);
+      document.getElementById("feedbackText").value = "";
+    }
+
+    function sendComplaint() {
+      const text = document.getElementById("complaintText").value.trim();
+      if (!text) return showToast("කරුණාකර පැමිණිල්ල ඇතුළත් කරන්න.");
+      showToast("ඔබගේ Complaint එක Admin වෙත යවන ලදී.");
+      document.getElementById("complaintText").value = "";
+    }
+
+    function saveTrustedContact() {
+      const tc = document.getElementById("trustedContact").value.trim();
+      if (!tc) return showToast("Trusted Contact විස්තර ඇතුළත් කරන්න.");
+      state.trustedContact = tc;
+      showToast("Trusted Contact සුරකින ලදී: " + tc);
+    }
+
+    function triggerSOS() {
+      const loc = state.driverPos
+        ? `${state.driverPos.lat.toFixed(5)}, ${state.driverPos.lng.toFixed(5)}`
+        : "Colombo Live GPS";
+      const contactInfo = state.trustedContact ? ` -> ${state.trustedContact}` : "";
+      showToast(`🚨 SOS ALERT SENT! Location: ${loc}${contactInfo}`);
+    }
+
+    function addHistory(status, amount) {
+      const item = {
+        from: state.pickup?.label || "Pickup",
+        to: state.dest?.label || "Destination",
+        status,
+        amount,
+        time: new Date().toLocaleTimeString()
+      };
+      state.history.unshift(item);
+      renderHistory();
+    }
+
+    function renderHistory() {
+      const box = document.getElementById("tripHistoryList");
+      box.innerHTML = state.history.map(h => `
+        <div class="history-item">
+          <div><strong>${h.from}</strong> → <strong>${h.to}</strong></div>
+          <div style="color:var(--muted);">${h.status} • LKR ${h.amount} • ${h.time}</div>
+        </div>
+      `).join("");
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.remove("show"), 3600);
+    }
+  </script>
+</body>
+</html>
